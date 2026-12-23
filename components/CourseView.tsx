@@ -19,6 +19,7 @@ import { useAccess } from "./AccessProvider";
 import { useConfirm } from "./ConfirmProvider";
 import { Highlight } from "./Highlight";
 import { CourseMark } from "./Sidebar";
+import { CourseReviews } from "./CourseReviews";
 import { LectureBadges } from "./StatusBadge";
 
 export function CourseView({ course, lectures }: { course: Course; lectures: LectureSummary[] }) {
@@ -57,6 +58,8 @@ export function CourseView({ course, lectures }: { course: Course; lectures: Lec
           <LectureList courseId={course.id} lectures={lectures} />
         )}
       </section>
+
+      {!query.trim() && <CourseReviews courseId={course.id} courseName={course.name} lectures={lectures} />}
     </div>
   );
 }

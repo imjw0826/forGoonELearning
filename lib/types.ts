@@ -108,3 +108,18 @@ export interface SearchHit {
   snippet: string;
   match_count: number;
 }
+
+export type ReviewStatus = "idle" | "condensing" | "writing" | "done";
+
+/** A course-level exam-scope summary built from several lecture notes. */
+export interface CourseReview {
+  id: string;
+  course_id: string;
+  title: string;
+  lecture_ids: string[];
+  status: ReviewStatus;
+  error: string | null;
+  content: string | null;
+  created_at: string;
+  updated_at: string;
+}

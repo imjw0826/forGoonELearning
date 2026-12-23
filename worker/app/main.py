@@ -85,6 +85,12 @@ async def resume_jobs() -> None:
         )
     except Exception:
         log.exception("resume failed")
+    try:
+        for row in await supa.select("course_reviews", {"select": "id", "status": "in.(condensing,writing)"}):
+            start_review(row["id"])
+    except Exception:
+        # 0003_course_reviews.sql을 아직 적용하지 않은 데이터베이스에서도 다른 작업은 이어서 돈다.
+        log.exception("resume reviews failed")
 
 
 @asynccontextmanager
@@ -164,6 +170,38 @@ async def jobs(kind: Kind, body: JobRequest, authorization: str | None = Header(
     except Exception as e:
         raise HTTPException(502, str(e)) from e
     return {"started": start_job(kind, body.lecture_id)}
+
+
+class ReviewJobRequest(BaseModel):
+    review_id: str
+    restart: bool = False
+
+
+def start_review(review_id: str) -> bool:
+    return _start("review", review_id, lambda: pipeline.run_review(review_id))
+
+
+@app.post("/reviews")
+async def reviews(body: ReviewJobRequest, authorization: str | None = Header(None)):
+    """과목 시험 범위 요약을 시작(또는 이어서)한다."""
+    require_secret(authorization)
+    if config.missing():
+        raise HTTPException(503, f"워커 환경변수가 설정되지 않았습니다: {', '.join(config.missing())}")
+    try:
+        UUID(body.review_id)
+    except ValueError as e:
+        raise HTTPException(400, "잘못된 요약 ID입니다.") from e
+    if is_running("review", body.review_id):
+        if not body.restart:
+            return {"started": False}
+        raise HTTPException(409, "이미 작성 중입니다. 끝난 뒤 다시 시도해주세요.")
+    try:
+        await pipeline.prepare_review(body.review_id, body.restart)
+    except pipeline.JobError as e:
+        raise HTTPException(404, str(e)) from e
+    except Exception as e:
+        raise HTTPException(502, str(e)) from e
+    return {"started": start_review(body.review_id)}
 
 
 # ------------------------------------------------------------------ uploads (called by the browser)

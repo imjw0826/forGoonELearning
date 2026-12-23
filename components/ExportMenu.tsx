@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronDown, Copy, Download, FileText, Hash, Type } from "lucide-react";
+import { ChevronDown, Copy, Download, FileDown, FileText, Hash, Type } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/sonner";
+import { printAsPdf } from "@/lib/client/print";
 
 export interface ExportSource {
   /** Markdown text (copied as-is and used for the .md file). */
@@ -51,7 +52,7 @@ function downloadMarkdown(markdown: string, filename: string) {
   toast.success("Markdown 파일로 내보냈어요");
 }
 
-/** "복사 ▾" (서식 유지 / Markdown / 텍스트) + "Markdown 내보내기" buttons. */
+/** "복사 ▾" (서식 유지 / Markdown / 텍스트) + "내보내기 ▾" (PDF / Markdown) buttons. */
 export function ExportMenu({ source, filename }: { source: () => ExportSource; filename: string }) {
   return (
     <div className="flex items-center gap-2">
@@ -80,9 +81,29 @@ export function ExportMenu({ source, filename }: { source: () => ExportSource; f
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button variant="outline" size="sm" onClick={() => downloadMarkdown(source().markdown, filename)}>
-        <Download /> Markdown 내보내기
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm">
+            <Download /> 내보내기 <ChevronDown className="size-3.5 text-muted-foreground" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuItem
+            onSelect={() => {
+              const html = source().html?.();
+              if (html) {
+                if (!printAsPdf(html, filename)) toast.error("PDF를 만들지 못했어요.");
+              }
+              else toast.error("화면에 노트가 보일 때 다시 시도해주세요.");
+            }}
+          >
+            <FileDown /> PDF로 저장
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => downloadMarkdown(source().markdown, filename)}>
+            <Hash /> Markdown 파일
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

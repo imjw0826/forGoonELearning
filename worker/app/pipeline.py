@@ -16,7 +16,7 @@ from typing import Any
 
 from . import config, fal, llm, supa, pdf_ocr
 from .chunking import build_chunks
-from .prompts import correction_messages, plan_messages, section_messages
+from .prompts import correction_messages, digest_messages, plan_messages, review_messages, section_messages
 
 log = logging.getLogger("yoyaku.pipeline")
 
@@ -398,3 +398,84 @@ async def run_summarize(lecture_id: str) -> None:
         lecture = await get_lecture(lecture_id)
     if lecture["summary_status"] == "writing":
         await _write(lecture)
+
+
+# ------------------------------------------------------------------ 시험 범위 요약 (과목 단위)
+
+# 노트를 그대로 합쳐 넣을 수 있는 최대 길이. 넘으면 회차별로 먼저 압축한다.
+REVIEW_DIRECT_BUDGET = 90_000
+
+
+async def get_review(review_id: str) -> dict[str, Any]:
+    row = await supa.select_one("course_reviews", {"select": "*", "id": f"eq.{review_id}"})
+    if not row:
+        raise JobError("요약을 찾을 수 없습니다.")
+    return row
+
+
+async def update_review(review_id: str, patch: dict[str, Any]) -> None:
+    await supa.update("course_reviews", {"id": f"eq.{review_id}"}, patch)
+
+
+async def _review_sources(review: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    course = await supa.select_one("courses", {"select": "name", "id": f"eq.{review['course_id']}"})
+    ids = ",".join(review["lecture_ids"])
+    lectures = await supa.select(
+        "lectures",
+        {"select": "id,session_no,title,note", "id": f"in.({ids})", "course_id": f"eq.{review['course_id']}", "order": "session_no"},
+    )
+    lectures = [l for l in lectures if (l.get("note") or "").strip()]
+    if not lectures:
+        raise JobError("강의노트가 있는 회차가 없습니다.")
+    return (course or {}).get("name", ""), lectures
+
+
+def review_label(lecture: dict[str, Any]) -> str:
+    return f"{lecture['session_no']}회차 · {lecture['title']}"
+
+
+async def prepare_review(review_id: str, restart: bool) -> None:
+    review = await get_review(review_id)
+    if restart or review["status"] in ("idle", "done"):
+        await update_review(review_id, {"status": "condensing", "error": None, "digests": None, "content": None})
+    elif review.get("error"):
+        await update_review(review_id, {"error": None})
+
+
+async def run_review(review_id: str) -> None:
+    review = await get_review(review_id)
+    course_name, lectures = await _review_sources(review)
+    total = sum(len(l["note"]) for l in lectures)
+
+    try:
+        if review["status"] == "condensing":
+            digests: dict[str, str] = dict(review.get("digests") or {})
+            if total > REVIEW_DIRECT_BUDGET:
+                todo = [l for l in lectures if l["id"] not in digests]
+
+                async def one(lecture: dict[str, Any]) -> None:
+                    digests[lecture["id"]] = (
+                        await llm.chat(digest_messages(course_name, review_label(lecture), lecture["note"]), temperature=0.2)
+                    ).strip()
+                    await update_review(review_id, {"digests": digests})
+
+                results = await llm.run_batch(todo, one, config.SECTION_CONCURRENCY)
+                errors = [r for r in results if isinstance(r, BaseException)]
+                if errors:
+                    raise JobError(f"회차별 압축 중 오류 ({len(errors)}개 회차): {errors[0]}")
+            await update_review(review_id, {"status": "writing", "digests": digests or None})
+            review = await get_review(review_id)
+
+        if review["status"] == "writing":
+            digests = dict(review.get("digests") or {})
+            parts = [(review_label(l), digests.get(l["id"]) or l["note"]) for l in lectures]
+            content = await llm.chat(
+                review_messages(course_name, review["title"], parts), temperature=0.3, max_tokens=8192
+            )
+            heading = f"# {review['title']}\n\n> 시험 범위: {', '.join(label for label, _ in parts)}\n\n"
+            await update_review(
+                review_id, {"status": "done", "error": None, "content": heading + tidy_section(content).strip() + "\n"}
+            )
+    except Exception as exc:
+        await update_review(review_id, {"error": str(exc)[:500]})
+        raise

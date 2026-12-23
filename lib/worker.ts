@@ -40,6 +40,32 @@ export async function startWorkerJob(kind: "extract" | "summarize", lectureId: s
   return (await res.json()) as { started: boolean };
 }
 
+/** Asks the worker to write (or resume) a course exam-scope review. */
+export async function startReviewJob(reviewId: string, restart: boolean) {
+  let res: Response;
+  try {
+    res = await fetch(`${workerUrl()}/reviews`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${workerSecret()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ review_id: reviewId, restart }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (err) {
+    throw new HttpError(502, `워커(Railway)에 연결할 수 없습니다: ${err instanceof Error ? err.message : err}`);
+  }
+  if (!res.ok) {
+    let detail = await res.text();
+    try {
+      detail = JSON.parse(detail).detail ?? detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new HttpError(res.status === 401 ? 502 : res.status, `워커 오류: ${String(detail).slice(0, 300)}`);
+  }
+  return (await res.json()) as { started: boolean };
+}
+
 /** Short-lived token that lets the browser upload one file's parts straight to the worker. */
 export function workerUploadGrant(mediaId: string) {
   const exp = Math.floor(Date.now() / 1000) + 12 * 60 * 60;
