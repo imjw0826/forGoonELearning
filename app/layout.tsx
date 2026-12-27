@@ -4,6 +4,7 @@ import { ConfirmProvider } from "@/components/ConfirmProvider";
 import { Sidebar } from "@/components/Sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { VercelInsights } from "@/components/VercelInsights";
 import { isUnlocked } from "@/lib/access";
 import { db } from "@/lib/supabase";
 import type { Course } from "@/lib/types";
@@ -60,6 +61,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </AccessProvider>
           <Toaster />
         </TooltipProvider>
+        <VercelInsights />
       </body>
     </html>
   );

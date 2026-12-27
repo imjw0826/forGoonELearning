@@ -9,13 +9,16 @@
     "typecheck": "tsc --noEmit",
     "postinstall": "node scripts/copy-ffmpeg.mjs",
     "test:upload": "node --experimental-strip-types --test tests/upload-limits.test.mjs",
-    "test:access": "node --experimental-strip-types --test tests/access-rate-limit.test.mjs"
+    "test:access": "node --experimental-strip-types --test tests/access-rate-limit.test.mjs",
+    "test:analytics": "node --experimental-strip-types --test tests/analytics-url.test.mjs"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
     "@supabase/supabase-js": "^2.117.3",
+    "@vercel/analytics": "^2.0.1",
+    "@vercel/speed-insights": "^2.1.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "jszip": "^3.10.2",
